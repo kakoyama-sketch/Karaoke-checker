@@ -1,0 +1,280 @@
+# -*- coding: utf-8 -*-
+"""
+Created on Fri Dec 18 06:18:13 2026
+
+@author: kakoyama
+"""
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>カラオケ・リアルタイム採点（Web版）</title>
+  <!-- .mxl（圧縮MusicXML）の解凍用 -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --border: #d8dee9;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #1f4e78;
+      --accent-hover: #163a5a;
+      --sung: #d9480f;
+      --note: #2980b9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: "Yu Gothic", "Meiryo", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
+      overflow: hidden;
+    }
+    .header {
+      background: #f2f4f7;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 18px;
+      color: var(--accent);
+    }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #e5e7eb;
+      color: #374151;
+    }
+    .badge.ready {
+      background: #e6f7ed;
+      color: #1e6b34;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 18px;
+      background: #f9fafb;
+      border-bottom: 1px solid #e5e7eb;
+      font-size: 13px;
+    }
+    .controls label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    input[type="number"] {
+      width: 66px;
+      padding: 4px 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .btn {
+      padding: 7px 14px;
+      font-size: 13px;
+      font-family: inherit;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: #f1f5f9; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-stop {
+      background: #c0392b;
+      color: #fff;
+      border-color: #c0392b;
+      font-weight: 600;
+    }
+    .canvas-wrap {
+      padding: 12px 16px 6px;
+    }
+    canvas#pitchCanvas {
+      width: 100%;
+      height: 360px;
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .lyric-box {
+      padding: 10px 18px 14px;
+      text-align: center;
+      background: #fcfdff;
+      border-top: 1px solid #eef2f6;
+      border-bottom: 1px solid #eef2f6;
+      min-height: 92px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+    }
+    .lyric-line {
+      font-size: 24px;
+      line-height: 1.4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .lyric-line.next {
+      font-size: 20px;
+      color: #9ca3af;
+    }
+    .lyric-note {
+      font-size: 12px;
+      color: var(--note);
+      margin-right: 4px;
+      font-weight: 600;
+    }
+    .lyric-line.next .lyric-note {
+      color: #9ca3af;
+    }
+    .sung {
+      color: var(--sung) !important;
+      font-weight: 700;
+    }
+    .footer-bar {
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .status {
+      color: #374151;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>カラオケ・リアルタイム採点（Web版）</h1>
+      <span id="fileBadge" class="badge">楽譜未読み込み</span>
+    </div>
+
+    <div class="controls">
+      <label>
+        楽譜(XML/MXL):
+        <input id="fileInput" type="file" accept=".mxl,.xml,.musicxml" />
+      </label>
+      <label>
+        移調(半音):
+        <input id="transposeInput" type="number" value="-12" step="1" />
+      </label>
+      <label>
+        仮BPM:
+        <input id="bpmInput" type="number" value="100" min="30" max="240" />
+      </label>
+      <label>
+        OK範囲(cent):
+        <input id="okCentsInput" type="number" value="50" min="10" max="150" />
+      </label>
+      <label><input id="showNoteLyric" type="checkbox" checked /> 歌詞に音符名</label>
+      <label><input id="showNoteGraph" type="checkbox" checked /> グラフに音符名</label>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="pitchCanvas"></canvas>
+    </div>
+
+    <div class="lyric-box">
+      <div id="lyricCur" class="lyric-line">楽譜(.mxl / .xml)を選んで「開始」を押してください</div>
+      <div id="lyricNext" class="lyric-line next"></div>
+    </div>
+
+    <div class="footer-bar">
+      <div class="actions">
+        <button id="startBtn" class="btn btn-primary" disabled>▶ 開始</button>
+        <button id="stopBtn" class="btn btn-stop" disabled>■ 停止して結果作成</button>
+        <button id="dlCsvBtn" class="btn" disabled>CSV保存</button>
+        <button id="dlPngBtn" class="btn" disabled>全体PNG保存</button>
+      </div>
+      <div id="statusText" class="status">待機中</div>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    // 定数・ユーティリティ
+    // ============================================================
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const WINDOW_SEC = 8.0;
+    const PLAYHEAD_RATIO = 0.25;
+    const COUNT_IN_SEC = 3.0;
+    const LYRIC_MEASURES_PER_LINE = 2;
+    const AUTO_STOP_AFTER_END = true;
+
+    const PITCH_FMIN = 70;
+    const PITCH_FMAX = 500;
+    const YIN_THRESHOLD = 0.15;
+    const BLOCK_SIZE = 2048;
+
+    const STEP_TO_SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+    function midiName(m) {
+      const r = Math.round(m);
+      return NOTE_NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1);
+    }
+
+    function freqToMidi(freq) {
+      return 69 + 12 * Math.log2(freq / 440.0);
+    }
+
+    function foldCents(c) {
+      return (((c + 600.0) % 1200.0) + 1200.0) % 1200.0 - 600.0;
+    }
+
+    // ============================================================
+    // MusicXML (.xml / .musicxml / .mxl) パース
+    // ============================================================
+    async function loadMusicXmlFile(file) {
+      const name = file.name.toLowerCase();
+      if (name.endsWith('.mxl')) {
+        if (typeof JSZip === 'undefined') {
+          throw new Error('JSZip の読み込みに失敗しました（ネット接続を確認してください）');
+        }
+        const zip = await JSZip.loadAsync(await file.arrayBuffer());
+        let xmlEntry = null;
+        const containerFile = zip.file('META-INF/container.xml');
+        if (containerFile) {
+          const cText = await containerFile.async('text');
+          const cDoc = new DOMParser().parseFromString(cText, 'text/xml');
+          const rootfile = cDoc.querySelector('root
